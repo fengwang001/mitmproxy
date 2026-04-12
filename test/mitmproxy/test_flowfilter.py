@@ -831,3 +831,96 @@ def test_match():
 
     assert flowfilter.match(None, None)
     assert not flowfilter.match("foobar", None)
+
+
+class TestDomainKeywordFilter:
+    """Test domain keyword filtering (case-insensitive fuzzy match)"""
+
+    def test_domain_keyword_match(self):
+        """Test that domain keyword filtering works"""
+        f = tflow.tflow()
+        f.request.host = "example.com"
+        assert flowfilter.match("~d example", f)
+        assert flowfilter.match("~d EXAMPLE", f)
+        assert flowfilter.match("~d Example.Com", f)
+        assert flowfilter.match("~d ample", f)
+        assert not flowfilter.match("~d nonexistent", f)
+
+    def test_domain_case_insensitive(self):
+        """Test that domain filtering is case-insensitive"""
+        f = tflow.tflow()
+        f.request.host = "EXAMPLE.COM"
+        assert flowfilter.match("~d example", f)
+        assert flowfilter.match("~d Example", f)
+        assert flowfilter.match("~d EXAMPLE", f)
+
+    def test_domain_empty_result(self):
+        """Test that non-matching domain returns empty result"""
+        f = tflow.tflow()
+        f.request.host = "test.example.com"
+        assert not flowfilter.match("~d nonexistent", f)
+        assert not flowfilter.match("~d foo", f)
+
+
+class TestResponseBodyFilter:
+    """Test response body present filtering"""
+
+    def test_response_body_present(self):
+        """Test that ~sb matches flows with response body"""
+        # Flow with response and body
+        f_with_body = tflow.tflow()
+        f_with_body.response = http.Response.make(200, b"test body")
+        assert flowfilter.match("~sb", f_with_body)
+
+    def test_response_body_absent(self):
+        """Test that ~sb does not match flows without response body"""
+        # Flow with response but no body
+        f_no_body = tflow.tflow()
+        f_no_body.response = http.Response.make(200)
+        f_no_body.response.raw_content = None
+        assert not flowfilter.match("~sb", f_no_body)
+
+        # Flow without response
+        f_no_response = tflow.tflow()
+        assert not flowfilter.match("~sb", f_no_response)
+
+    def test_response_body_empty(self):
+        """Test that ~sb matches flows with empty body (raw_content is b"")"""
+        f_empty_body = tflow.tflow()
+        f_empty_body.response = http.Response.make(200, b"")
+        assert flowfilter.match("~sb", f_empty_body)
+
+
+class TestCombinedFilter:
+    """Test combined filtering"""
+
+    def test_combined_domain_and_response_body(self):
+        """Test combining domain filter with response body filter"""
+        f = tflow.tflow()
+        f.request.host = "example.com"
+        f.response = http.Response.make(200, b"test body")
+
+        # Both conditions met
+        assert flowfilter.match("~d example & ~sb", f)
+
+        # Domain matches but no response body
+        f_no_body = tflow.tflow()
+        f_no_body.request.host = "example.com"
+        f_no_body.response = http.Response.make(200)
+        f_no_body.response.raw_content = None
+        assert not flowfilter.match("~d example & ~sb", f_no_body)
+
+        # Response body present but domain doesn't match
+        f_wrong_domain = tflow.tflow()
+        f_wrong_domain.request.host = "other.com"
+        f_wrong_domain.response = http.Response.make(200, b"test body")
+        assert not flowfilter.match("~d example & ~sb", f_wrong_domain)
+
+    def test_combined_or_filter(self):
+        """Test combining filters with OR"""
+        f = tflow.tflow()
+        f.request.host = "example.com"
+        f.response = http.Response.make(200, b"test body")
+
+        assert flowfilter.match("~d other | ~sb", f)
+        assert flowfilter.match("~d example | ~sb", f)

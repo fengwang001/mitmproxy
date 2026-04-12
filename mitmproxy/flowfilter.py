@@ -169,6 +169,15 @@ class FResp(_Action):
         return bool(f.response)
 
 
+class FRespBody(_Action):
+    code = "sb"
+    help = "Match response with body present"
+
+    @only(http.HTTPFlow)
+    def __call__(self, f):
+        return bool(f.response and f.response.raw_content is not None)
+
+
 class FAll(_Action):
     code = "all"
     help = "Match all flows"
@@ -567,6 +576,7 @@ filter_unary: Sequence[type[_Action]] = [
     FReplayServer,
     FReq,
     FResp,
+    FRespBody,
     FTCP,
     FUDP,
     FDNS,
