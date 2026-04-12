@@ -392,3 +392,220 @@ def test_clip(tmpdir, caplog):
             pc.side_effect = pyperclip.PyperclipException(log_message)
             e.clip("raw_request", tflow.tflow(resp=True))
             assert log_message in caplog.text
+
+
+class TestDomainFilter:
+    def test_domain_filter_match(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(
+                req=tutils.treq(host="example.com"),
+                resp=True,
+            )
+            tctx.options.export_domain_filter = "example"
+            assert e._should_export(f) is True
+
+    def test_domain_filter_no_match(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(
+                req=tutils.treq(host="example.com"),
+                resp=True,
+            )
+            tctx.options.export_domain_filter = "other"
+            assert e._should_export(f) is False
+
+    def test_domain_filter_case_insensitive(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(
+                req=tutils.treq(host="Example.COM"),
+                resp=True,
+            )
+            tctx.options.export_domain_filter = "example"
+            assert e._should_export(f) is True
+
+            tctx.options.export_domain_filter = "EXAMPLE"
+            assert e._should_export(f) is True
+
+            tctx.options.export_domain_filter = "ExAmPlE"
+            assert e._should_export(f) is True
+
+    def test_domain_filter_empty_result(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(
+                req=tutils.treq(host="example.com"),
+                resp=True,
+            )
+            tctx.options.export_domain_filter = "nonexistent"
+            assert not e._should_export(f)
+
+    def test_domain_filter_unset_exports_all(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(
+                req=tutils.treq(host="example.com"),
+                resp=True,
+            )
+            tctx.options.export_domain_filter = None
+            assert e._should_export(f) is True
+
+    def test_domain_filter_matches_pretty_host(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(resp=True)
+            f.request.host = "192.168.0.1"
+            f.request.host_header = "api.example.com"
+            tctx.options.export_domain_filter = "api.example"
+            assert e._should_export(f) is True
+
+    def test_domain_filter_skips_non_http_flow(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.ttcpflow()
+            tctx.options.export_domain_filter = "example"
+            assert e._should_export(f) is False
+
+
+class TestOnlyWithResponseBody:
+    def test_with_response_body(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(resp=tutils.tresp(content=b"body data"))
+            tctx.options.export_only_with_response_body = True
+            assert e._should_export(f) is True
+
+    def test_without_response(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(req=tutils.treq())
+            tctx.options.export_only_with_response_body = True
+            assert e._should_export(f) is False
+
+    def test_with_empty_response_body(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(resp=tutils.tresp(content=b""))
+            tctx.options.export_only_with_response_body = True
+            assert e._should_export(f) is False
+
+    def test_with_none_response_content(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(resp=True)
+            f.response.content = None
+            tctx.options.export_only_with_response_body = True
+            assert e._should_export(f) is False
+
+    def test_export_str_skips_filtered_flow(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(resp=tutils.tresp(content=b""))
+            tctx.options.export_only_with_response_body = True
+            assert not e._should_export(f)
+
+    def test_export_str_returns_value_when_response_body_present(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(resp=tutils.tresp(content=b"some body"))
+            tctx.options.export_only_with_response_body = True
+            assert e._should_export(f) is True
+
+    def test_flag_off_exports_all(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(resp=tutils.tresp(content=b""))
+            tctx.options.export_only_with_response_body = False
+            assert e._should_export(f) is True
+
+
+class TestCombinedFilters:
+    def test_both_filters_match(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(
+                req=tutils.treq(host="api.example.com"),
+                resp=tutils.tresp(content=b"response body"),
+            )
+            tctx.options.export_domain_filter = "example"
+            tctx.options.export_only_with_response_body = True
+            assert e._should_export(f) is True
+
+    def test_domain_matches_but_no_response_body(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(
+                req=tutils.treq(host="api.example.com"),
+                resp=tutils.tresp(content=b""),
+            )
+            tctx.options.export_domain_filter = "example"
+            tctx.options.export_only_with_response_body = True
+            assert e._should_export(f) is False
+
+    def test_response_body_present_but_domain_mismatch(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(
+                req=tutils.treq(host="other.com"),
+                resp=tutils.tresp(content=b"response body"),
+            )
+            tctx.options.export_domain_filter = "example"
+            tctx.options.export_only_with_response_body = True
+            assert e._should_export(f) is False
+
+    def test_file_skips_filtered_flow(self, tmp_path):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(
+                req=tutils.treq(host="example.com"),
+                resp=True,
+            )
+            tctx.options.export_domain_filter = "other"
+            outfile = tmp_path / "out.txt"
+            e.file("curl", f, str(outfile))
+            assert not outfile.exists()
+
+    def test_file_writes_matching_flow(self, tmp_path):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(
+                req=tutils.treq(host="example.com"),
+                resp=True,
+            )
+            tctx.options.export_domain_filter = "example"
+            outfile = tmp_path / "out.txt"
+            e.file("curl", f, str(outfile))
+            assert outfile.exists()
+
+    def test_clip_skips_filtered_flow(self):
+        e = export.Export()
+        with taddons.context() as tctx:
+            tctx.configure(e)
+            f = tflow.tflow(
+                req=tutils.treq(host="example.com"),
+                resp=True,
+            )
+            tctx.options.export_domain_filter = "other"
+            with mock.patch("pyperclip.copy") as pc:
+                e.clip("curl", f)
+                assert not pc.called

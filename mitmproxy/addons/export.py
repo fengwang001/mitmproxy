@@ -2,6 +2,7 @@ import logging
 import shlex
 from collections.abc import Callable
 from collections.abc import Sequence
+from typing import Optional
 
 import pyperclip
 
@@ -179,6 +180,37 @@ class Export:
             curl exports.
             """,
         )
+        loader.add_option(
+            "export_domain_filter",
+            Optional[str],
+            None,
+            """
+            Only export flows whose request domain (host) contains this
+            keyword, matched case-insensitively. Leave unset to export all.
+            """,
+        )
+        loader.add_option(
+            "export_only_with_response_body",
+            bool,
+            False,
+            """
+            Only export flows that have a response with a non-empty body.
+            """,
+        )
+
+    def _should_export(self, f: flow.Flow) -> bool:
+        domain_kw = ctx.options.export_domain_filter
+        if domain_kw:
+            if not isinstance(f, http.HTTPFlow) or not getattr(f, "request", None):
+                return False
+            if domain_kw.lower() not in f.request.host.lower() and domain_kw.lower() not in f.request.pretty_host.lower():
+                return False
+        if ctx.options.export_only_with_response_body:
+            if not isinstance(f, http.HTTPFlow) or not getattr(f, "response", None):
+                return False
+            if f.response.content is None or len(f.response.content) == 0:
+                return False
+        return True
 
     @command.command("export.formats")
     def formats(self) -> Sequence[str]:
@@ -194,6 +226,8 @@ class Export:
         """
         if format not in formats:
             raise exceptions.CommandError("No such export format: %s" % format)
+        if not self._should_export(flow):
+            return
         v = formats[format](flow)
         try:
             with open(path, "wb") as fp:
@@ -209,6 +243,8 @@ class Export:
         """
         Export a flow to the system clipboard.
         """
+        if not self._should_export(f):
+            return
         content = self.export_str(format, f)
         try:
             pyperclip.copy(content)
