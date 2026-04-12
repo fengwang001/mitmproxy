@@ -219,6 +219,110 @@ class TestHardumpOption:
             out = json.loads(capsys.readouterr().out)
             assert len(out["log"]["entries"]) == 1
 
+    def test_filter_domain(self, capsys):
+        s = SaveHar()
+        with taddons.context(s, Save()) as tctx:
+            tctx.configure(s, hardump="-", save_stream_filter="~d example")
+
+            flow1 = tflow.tflow()
+            flow1.request.host = "api.example.com"
+            s.response(flow1)
+
+            flow2 = tflow.tflow()
+            flow2.request.host = "other.com"
+            s.response(flow2)
+
+            flow3 = tflow.tflow()
+            flow3.request.host = "sub.example.org"
+            s.response(flow3)
+
+            s.done()
+
+            out = json.loads(capsys.readouterr().out)
+            assert len(out["log"]["entries"]) == 2
+
+    def test_filter_domain_case_insensitive(self, capsys):
+        s = SaveHar()
+        with taddons.context(s, Save()) as tctx:
+            tctx.configure(s, hardump="-", save_stream_filter="~d EXAMPLE")
+
+            flow1 = tflow.tflow()
+            flow1.request.host = "api.Example.COM"
+            s.response(flow1)
+
+            flow2 = tflow.tflow()
+            flow2.request.host = "other.com"
+            s.response(flow2)
+
+            s.done()
+
+            out = json.loads(capsys.readouterr().out)
+            assert len(out["log"]["entries"]) == 1
+
+    def test_filter_empty_result(self, capsys):
+        s = SaveHar()
+        with taddons.context(s, Save()) as tctx:
+            tctx.configure(s, hardump="-", save_stream_filter="~d nonexistent.domain")
+
+            flow1 = tflow.tflow()
+            flow1.request.host = "example.com"
+            s.response(flow1)
+
+            flow2 = tflow.tflow()
+            flow2.request.host = "test.com"
+            s.response(flow2)
+
+            s.done()
+
+            out = json.loads(capsys.readouterr().out)
+            assert len(out["log"]["entries"]) == 0
+
+    def test_filter_resp_body(self, capsys):
+        s = SaveHar()
+        with taddons.context(s, Save()) as tctx:
+            tctx.configure(s, hardump="-", save_stream_filter="~rb")
+
+            flow1 = tflow.tflow(resp=True)
+            flow1.response.raw_content = b"some content"
+            s.response(flow1)
+
+            flow2 = tflow.tflow(resp=True)
+            flow2.response.raw_content = b""
+            s.response(flow2)
+
+            flow3 = tflow.tflow()
+            s.response(flow3)
+
+            s.done()
+
+            out = json.loads(capsys.readouterr().out)
+            assert len(out["log"]["entries"]) == 1
+
+    def test_filter_combined(self, capsys):
+        s = SaveHar()
+        with taddons.context(s, Save()) as tctx:
+            tctx.configure(s, hardump="-", save_stream_filter="~d example & ~rb")
+
+            flow1 = tflow.tflow(resp=True)
+            flow1.request.host = "api.example.com"
+            flow1.response.raw_content = b"content"
+            s.response(flow1)
+
+            flow2 = tflow.tflow(resp=True)
+            flow2.request.host = "api.example.com"
+            flow2.response.raw_content = b""
+            s.response(flow2)
+
+            flow3 = tflow.tflow(resp=True)
+            flow3.request.host = "other.com"
+            flow3.response.raw_content = b"content"
+            s.response(flow3)
+
+            s.done()
+
+            out = json.loads(capsys.readouterr().out)
+            assert len(out["log"]["entries"]) == 1
+
     def test_free(self):
         s = SaveHar()
         with taddons.context(s, Save()) as tctx:

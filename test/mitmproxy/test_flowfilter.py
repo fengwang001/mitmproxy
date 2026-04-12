@@ -258,6 +258,54 @@ class TestMatchingHTTPFlow:
         assert self.q("~d address", q)
         assert not self.q("~d none", q)
 
+    def test_domain_case_insensitive(self):
+        q = self.req()
+        q.request.host = "Example.COM"
+        assert self.q("~d example", q)
+        assert self.q("~d EXAMPLE", q)
+        assert self.q("~d Example.Com", q)
+        q.request.host = "SUB.Example.ORG"
+        assert self.q("~d example", q)
+        assert self.q("~d EXAMPLE.ORG", q)
+
+    def test_resp_body(self):
+        s = self.resp()
+        assert self.q("~rb", s)
+        s.response.raw_content = b""
+        assert not self.q("~rb", s)
+        s.response.raw_content = None
+        assert not self.q("~rb", s)
+
+    def test_resp_body_no_response(self):
+        q = self.req()
+        assert not self.q("~rb", q)
+
+    def test_resp_body_empty_matching(self):
+        s = self.resp()
+        s.response.raw_content = b""
+        assert not self.q("~rb", s)
+
+    def test_combined_filters(self):
+        s = self.resp()
+        s.request.host = "api.example.com"
+        s.response.raw_content = b"some content"
+        assert self.q("~d example & ~rb", s)
+        s.response.raw_content = b""
+        assert not self.q("~d example & ~rb", s)
+        s.response.raw_content = b"content"
+        s.request.host = "other.com"
+        assert not self.q("~d example & ~rb", s)
+
+    def test_combined_filters_or(self):
+        s = self.resp()
+        s.request.host = "api.example.com"
+        s.response.raw_content = b""
+        assert self.q("~d example | ~rb", s)
+        s.request.host = "other.com"
+        assert not self.q("~d example | ~rb", s)
+        s.response.raw_content = b"content"
+        assert self.q("~d example | ~rb", s)
+
     def test_url(self):
         q = self.req()
         s = self.resp()
@@ -798,6 +846,8 @@ class TestMatchingDummyFlow:
         assert not self.q("~m whatever", f)
 
         assert not self.q("~s", f)
+
+        assert not self.q("~rb", f)
 
         assert self.q("~src 127.0.0.1", f)
         assert not self.q("~src nonexistent", f)

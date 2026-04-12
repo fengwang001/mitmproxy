@@ -169,6 +169,18 @@ class FResp(_Action):
         return bool(f.response)
 
 
+class FRespBody(_Action):
+    code = "rb"
+    help = "Match response with non-empty body"
+
+    @only(http.HTTPFlow, dns.DNSFlow)
+    def __call__(self, f):
+        if not f.response:
+            return False
+        content = f.response.get_content(strict=False)
+        return content is not None and len(content) > 0
+
+
 class FAll(_Action):
     code = "all"
     help = "Match all flows"
@@ -567,6 +579,7 @@ filter_unary: Sequence[type[_Action]] = [
     FReplayServer,
     FReq,
     FResp,
+    FRespBody,
     FTCP,
     FUDP,
     FDNS,
